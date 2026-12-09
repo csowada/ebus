@@ -54,7 +54,7 @@ public class EBusEbusdController extends EBusControllerBase {
     /** is already in direct mode ? */
     private boolean directMode = false;
 
-    private Thread senderThread = null;
+    private volatile Thread senderThread = null;
 
     /** current send id (per thread iteration) */
     private Integer currentSendId = null;
@@ -122,8 +122,6 @@ public class EBusEbusdController extends EBusControllerBase {
                 }
             }
 
-            // remove reference
-            EBusEbusdController.this.senderThread = null;
         }
     }
 
@@ -239,7 +237,7 @@ public class EBusEbusdController extends EBusControllerBase {
         return b;
     }
 
-    private void stopSenderThread() {
+    private synchronized void stopSenderThread() {
         if (senderThread != null) {
             logger.warn("Stop sender thread!");
             senderThread.interrupt();
@@ -247,9 +245,11 @@ public class EBusEbusdController extends EBusControllerBase {
         }
     }
 
-    private void startSenderThread() {
+    private synchronized void startSenderThread() {
 
-        stopSenderThread();
+        if (senderThread != null && senderThread.isAlive()) {
+            return;
+        }
 
         senderThread = new EBusWorkerThreadFactory("ebus-sender", false).newThread(new EBusSenderThread());
         senderThread.start();
@@ -278,10 +278,8 @@ public class EBusEbusdController extends EBusControllerBase {
                             reconnect();
                         }
 
-                        if (senderThread == null || !senderThread.isAlive()) {
-                            // should not happened, but maybe it can help
-                            startSenderThread();
-                        }
+                        // Ensure a sender is running, including after an unexpected exit.
+                        startSenderThread();
 
                         String readLine = reader.readLine();
 
